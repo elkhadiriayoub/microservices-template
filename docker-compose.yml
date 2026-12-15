@@ -36,6 +36,37 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  
+  commandes:
+    build: services/commandes
+    environment:
+      DATABASE_URL: ${COMMANDES_DATABASE_URL}
+    ports:
+      - "8002:8000"
+    depends_on:
+      db-commandes:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: always
+
+  db-commandes:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: commandes
+    volumes:
+      - data-commandes:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d commandes"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 
   # ---- TP4 — À vous : commandes + db-commandes, sur le modèle ci-dessus ----
   # (port conseillé : 8002:8000 ; base : COMMANDES_DATABASE_URL)
@@ -75,3 +106,4 @@ services:
 
 volumes:
   data-catalogue:
+  data-commandes:
