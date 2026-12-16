@@ -41,6 +41,7 @@ services:
     build: services/commandes
     environment:
       DATABASE_URL: ${COMMANDES_DATABASE_URL}
+      RABBITMQ_URL: ${RABBITMQ_URL}
     ports:
       - "8002:8000"
     depends_on:
@@ -72,25 +73,27 @@ services:
   # (port conseillé : 8002:8000 ; base : COMMANDES_DATABASE_URL)
 
   # ---- TP6 — dé-commentez : ----------------------------------------------
-  # rabbitmq:
-  #   image: rabbitmq:3-management
-  #   ports:
-  #     - "5672:5672"
-  #     - "15672:15672"   # interface de gestion : http://localhost:15672 (guest/guest)
-  #   healthcheck:
-  #     test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 10
-  #
-  # notifications:
-  #   build: services/notifications
-  #   environment:
-  #     RABBITMQ_URL: ${RABBITMQ_URL}
-  #   depends_on:
-  #     rabbitmq:
-  #       condition: service_healthy
-  #   restart: always
+  rabbitmq:
+     image: rabbitmq:3-management
+     ports:
+       - "5672:5672"
+       - "15672:15672"   # interface de gestion : http://localhost:15672 (guest/guest)
+     healthcheck:
+       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+       interval: 10s
+       timeout: 5s
+       retries: 10
+  
+  notifications:
+     build: services/notifications
+     environment:
+       RABBITMQ_URL: ${RABBITMQ_URL}
+     volumes:
+      - ./services/notifications:/srv
+     depends_on:
+       rabbitmq:
+         condition: service_healthy
+     restart: always
 
   # ---- TP7 — dé-commentez : ----------------------------------------------
   # paiement:

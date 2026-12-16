@@ -24,13 +24,22 @@ _messages_traites: set[str] = set()
 
 
 async def traiter(message: aio_pika.abc.AbstractIncomingMessage) -> None:
-    async with message.process():  # ack automatique si aucune exception
+    async with message.process():
         evenement = json.loads(message.body)
-        # TODO (TP6) : journaliser la notification, par exemple :
-        #   logger.info("notification envoyée : commande %s", evenement["order_id"])
-        # TODO (TP6, idempotence) : ignorer le message si son message_id a déjà été traité.
-        logger.info("événement reçu (traitement à implémenter au TP6) : %s", evenement)
 
+        message_id = evenement["message_id"]
+
+        if message_id in _messages_traites:
+            logger.info("message déjà traité : %s", message_id)
+            return
+
+        logger.info(
+            "notification envoyée : commande %s -> %s",
+            evenement["order_id"],
+            evenement["email"]
+        )
+
+        _messages_traites.add(message_id)
 
 async def consommer() -> None:
     while not arret.is_set():

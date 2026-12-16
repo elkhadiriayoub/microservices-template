@@ -1,13 +1,21 @@
+
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
+import pybreaker
+from tenacity import RetryError
 
 from app.db import SessionLocal
 from app.models import Commande
 from app.schemas import CommandeCreate, CommandeRead
 from app.clients.catalogue import get_produit
-import httpx
-import pybreaker
+from app.events.publisher import publier
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/commandes", tags=["commandes"])
 
 
@@ -20,22 +28,11 @@ async def get_db():
 async def creer(data: CommandeCreate, db: AsyncSession = Depends(get_db)):
     try:
         produit = await get_produit(data.produit_id)
-
-    except httpx.HTTPError:
+    except (httpx.HTTPError, RetryError, pybreaker.CircuitBreakerError):
         raise HTTPException(
             status_code=503,
             detail="catalogue momentanément indisponible"
         )
-
-    except Exception as e:
-        from tenacity import RetryError
-
-        if isinstance(e, RetryError):
-            raise HTTPException(
-                status_code=503,
-                detail="catalogue momentanément indisponible"
-            )
-        raise
 
     if produit is None:
         raise HTTPException(
@@ -46,12 +43,23 @@ async def creer(data: CommandeCreate, db: AsyncSession = Depends(get_db)):
     commande = Commande(
         produit_id=data.produit_id,
         quantite=data.quantite,
-        prix_unitaire=produit["prix"]
+        prix_unitaire=produit["prix"],
+        email=data.email
     )
 
     db.add(commande)
     await db.commit()
     await db.refresh(commande)
+
+    # Publier l'événement après l'enregistrement de la commande
+    try:
+        await publier("order.created", {
+            "order_id": commande.id,
+            "total": commande.quantite * commande.prix_unitaire,
+            "email": commande.email
+        })
+    except Exception as e:
+        logger.warning("Échec publication RabbitMQ : %s", e)
 
     return commande
 

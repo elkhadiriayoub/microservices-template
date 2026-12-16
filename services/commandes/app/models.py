@@ -14,3 +14,4 @@ class Commande(Base):
     quantite: Mapped[int]
     prix_unitaire: Mapped[float]
     statut: Mapped[str] = mapped_column(default="CREEE")
+    email: Mapped[str] = mapped_column(server_default="client@demo.shop")
