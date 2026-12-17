@@ -11,6 +11,9 @@ services:
     environment:
       DATABASE_URL: ${CATALOGUE_DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL}
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - ./services/catalogue:/srv
     ports:
       - "8000:8000"
     depends_on:
@@ -42,6 +45,9 @@ services:
     environment:
       DATABASE_URL: ${COMMANDES_DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL}
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - ./services/commandes:/srv
     ports:
       - "8002:8000"
     depends_on:
@@ -96,17 +102,49 @@ services:
      restart: always
 
   # ---- TP7 — dé-commentez : ----------------------------------------------
-  # paiement:
-  #   build: services/paiement
-  #   environment:
-  #     RABBITMQ_URL: ${RABBITMQ_URL}
-  #   depends_on:
-  #     rabbitmq:
-  #       condition: service_healthy
-  #   restart: always
+ 
+  paiement:
+    build: services/paiement
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL}
+    volumes:
+      - ./services/paiement:/srv
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: always
+
 
   # ---- TP8 — À vous : auth + db-auth (port conseillé : 8004:8000) --------
+  db-auth:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: auth
+    volumes:
+      - data-auth:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    build: services/auth
+    ports:
+      - "8004:8000"
+    environment:
+      DATABASE_URL: ${AUTH_DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - ./services/auth:/srv
+    depends_on:
+      db-auth:
+        condition: service_healthy
+    restart: always
 
 volumes:
   data-catalogue:
   data-commandes:
+  data-auth:

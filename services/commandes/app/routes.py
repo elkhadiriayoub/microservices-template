@@ -1,4 +1,3 @@
-
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +12,7 @@ from app.models import Commande
 from app.schemas import CommandeCreate, CommandeRead
 from app.clients.catalogue import get_produit
 from app.events.publisher import publier
+from app.security import utilisateur_courant
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,11 @@ async def get_db():
 
 
 @router.post("", response_model=CommandeRead, status_code=201)
-async def creer(data: CommandeCreate, db: AsyncSession = Depends(get_db)):
+async def creer(
+    data: CommandeCreate,
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(utilisateur_courant)
+):
     try:
         produit = await get_produit(data.produit_id)
     except (httpx.HTTPError, RetryError, pybreaker.CircuitBreakerError):
@@ -44,17 +48,19 @@ async def creer(data: CommandeCreate, db: AsyncSession = Depends(get_db)):
         produit_id=data.produit_id,
         quantite=data.quantite,
         prix_unitaire=produit["prix"],
-        email=data.email
+        email=data.email,
+        user_id=int(user["sub"])
     )
 
     db.add(commande)
     await db.commit()
     await db.refresh(commande)
 
-    # Publier l'événement après l'enregistrement de la commande
     try:
         await publier("order.created", {
             "order_id": commande.id,
+            "produit_id": commande.produit_id,
+            "quantite": commande.quantite,
             "total": commande.quantite * commande.prix_unitaire,
             "email": commande.email
         })
@@ -65,16 +71,34 @@ async def creer(data: CommandeCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("", response_model=list[CommandeRead])
-async def lister(db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Commande))
+async def lister(
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(utilisateur_courant)
+):
+    query = select(Commande)
+
+    if user.get("role") != "admin":
+        query = query.where(Commande.user_id == int(user["sub"]))
+
+    result = await db.execute(query)
     return result.scalars().all()
 
 
 @router.get("/{commande_id}", response_model=CommandeRead)
-async def consulter(commande_id: int, db: AsyncSession = Depends(get_db)):
+async def consulter(
+    commande_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict = Depends(utilisateur_courant)
+):
     commande = await db.get(Commande, commande_id)
 
     if commande is None:
         raise HTTPException(status_code=404, detail="Commande introuvable")
 
-    return commande
+    if (
+        user.get("role") != "admin"
+        and commande.user_id != int(user["sub"])
+    ):
+        raise HTTPException(status_code=403, detail="Accès interdit")
+
+    return commandes

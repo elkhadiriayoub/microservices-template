@@ -1,11 +1,10 @@
-
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy import select
 
 from app.db import SessionLocal
 from app.models import Produit
 from app.schemas import ProduitCreate, ProduitRead
-
+from app.security import exiger_role
 
 router = APIRouter(prefix="/produits", tags=["produits"])
 
@@ -21,30 +20,32 @@ async def lister():
 async def consulter(produit_id: int):
     async with SessionLocal() as session:
         produit = await session.get(Produit, produit_id)
-
         if produit is None:
             raise HTTPException(status_code=404, detail="Produit introuvable")
-
         return produit
 
 
 @router.post("", response_model=ProduitRead, status_code=201)
-async def creer(produit: ProduitCreate):
+async def creer(
+    produit: ProduitCreate,
+    user: dict = Depends(exiger_role("admin"))
+):
     async with SessionLocal() as session:
         nouveau = Produit(**produit.model_dump())
-
         session.add(nouveau)
         await session.commit()
         await session.refresh(nouveau)
-
         return nouveau
 
 
 @router.put("/{produit_id}", response_model=ProduitRead)
-async def modifier(produit_id: int, produit: ProduitCreate):
+async def modifier(
+    produit_id: int,
+    produit: ProduitCreate,
+    user: dict = Depends(exiger_role("admin"))
+):
     async with SessionLocal() as session:
         produit_db = await session.get(Produit, produit_id)
-
         if produit_db is None:
             raise HTTPException(status_code=404, detail="Produit introuvable")
 
@@ -54,15 +55,16 @@ async def modifier(produit_id: int, produit: ProduitCreate):
 
         await session.commit()
         await session.refresh(produit_db)
-
         return produit_db
 
 
 @router.delete("/{produit_id}", status_code=204)
-async def supprimer(produit_id: int):
+async def supprimer(
+    produit_id: int,
+    user: dict = Depends(exiger_role("admin"))
+):
     async with SessionLocal() as session:
         produit = await session.get(Produit, produit_id)
-
         if produit is None:
             raise HTTPException(status_code=404, detail="Produit introuvable")
 

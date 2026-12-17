@@ -1,9 +1,10 @@
-"""Point d'entrée du service Commandes — squelette fourni.
 
-Fonctionne dès le TP1 (route /health). Les routeurs que vous créerez au fil
-des TP sont branchés automatiquement s'ils existent (import défensif).
-"""
+import asyncio
+import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from app.consumer import arret, consommer
 
 app = FastAPI(title="Service Commandes")
 
@@ -13,10 +14,23 @@ async def health():
     return {"status": "ok", "service": "commandes"}
 
 
-# Le routeur métier (app/routes.py) est branché dès que vous le créez (TP2).
 try:
-    from app.routes import router  # noqa: E402
-
+    from app.routes import router
     app.include_router(router)
 except ImportError:
     pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = None
+    if os.environ.get("CONSOMMATEUR_ACTIF", "1") != "0":
+        task = asyncio.create_task(consommer())
+    yield
+    if task is not None:
+        arret.set()
+        task.cancel()
+        await asyncio.wait([task], timeout=10)
+
+
+app.router.lifespan_context = lifespan
